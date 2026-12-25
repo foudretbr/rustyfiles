@@ -784,6 +784,11 @@ pub fn left_island_on(mon: MonId, cx: &App) -> Option<Entity<LeftIsland>> {
     cx.try_global::<Host>()?.dock(mon)?.left.clone()
 }
 
+/// The Windows device name of this dock's monitor (`None` for the primary monitor's home dock).
+pub(super) fn monitor_name_on(mon: MonId, cx: &App) -> Option<String> {
+    cx.try_global::<Host>()?.dock(mon)?.name.clone()
+}
+
 /// Whether this window is one of the islands' windows, on any monitor.
 pub fn is_island_window(hwnd: isize, cx: &App) -> bool {
     cx.try_global::<Host>().is_some_and(|h| h.docks.iter().any(|d| d.placed.iter().any(|p| p.hwnd == hwnd)))
@@ -2984,6 +2989,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     super::bin_feed::on_settings(cx);
     super::band_backdrop::on_settings(cx);
     super::hyperisland::on_settings(cx);
+    super::komorebi::on_settings(cx);
     if repaint {
         cx.refresh_windows();
     }
@@ -3079,6 +3085,7 @@ pub fn shutdown(cx: &mut App) {
     super::bin_feed::stop(cx);
     super::band_backdrop::stop(cx);
     super::hyperisland::stop(cx);
+    super::komorebi::stop(cx);
     let mut host = cx.remove_global::<Host>();
     // the news the Settings page read about the parts goes with the dock
     super::parts_status::stop();
@@ -3324,6 +3331,8 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     super::gaps::on_settings(cx);
     // HyperIsland (nothing runs while the setting is off)
     super::hyperisland::on_settings(cx);
+    // Komorebi workspaces shared named-pipe subscriber (nothing runs while the setting is off)
+    super::komorebi::on_settings(cx);
     // the Recycle Bin's icon follows the bin (nothing runs while the bin is hidden)
     super::bin_feed::on_settings(cx);
     // the thin dock first so `ThinHost` is ready before `band_backdrop::start` reads its state (issue 1065)

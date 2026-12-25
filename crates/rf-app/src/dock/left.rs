@@ -56,6 +56,8 @@ pub struct LeftIsland {
     carry_watch: Option<gpui::Task<()>>,
     /// The release that ended a carry is not a click on the launcher it began on.
     swallow_click: bool,
+    /// Komorebi tiling window manager workspaces (`Settings::dock_komorebi_workspaces`, off by default).
+    komorebi_pills: Vec<super::komorebi::WorkspacePill>,
 }
 
 /// A pressed launcher. `moving`: the pointer has left the place of the press, so it is a drag and no longer a click.
@@ -135,14 +137,34 @@ impl LeftIsland {
             carry: None,
             carry_watch: None,
             swallow_click: false,
+            komorebi_pills: Vec::new(),
         };
         me.sync_hover_grow(cx);
         me.set_weather_source(city, location, cx);
+        if let Some(raw) = super::komorebi::latest_state(cx).map(str::to_string) {
+            me.apply_komorebi_state(Some(&raw), cx);
+        }
         me
     }
 
     pub fn width(&self) -> f32 {
-        island_width(self.base_width(), self.pins_n)
+        island_width(self.base_width(), self.pins_n) + super::komorebi::strip_extra(&self.komorebi_pills)
+    }
+
+    /// Updates this island's Komorebi workspace pills from the shared subscriber's latest state JSON.
+    pub fn apply_komorebi_state(&mut self, raw: Option<&str>, cx: &mut Context<Self>) {
+        let next = match raw {
+            Some(json) => {
+                let mon_name = super::host::monitor_name_on(self.mon, cx);
+                super::komorebi::parse_state(json, mon_name.as_deref())
+            }
+            None => Vec::new(),
+        };
+        if self.komorebi_pills != next {
+            self.komorebi_pills = next;
+            self.report_width(cx);
+            cx.notify();
+        }
     }
 
     /// How many launchers stand at the island's right end (the pinned apps that are not running, with `dock_pins_left`).
@@ -820,6 +842,40 @@ impl Render for LeftIsland {
                 .child(text)
         });
 
+        let komorebi_ws = (!vertical && !self.komorebi_pills.is_empty()).then(|| {
+            let hover = pal.hover_fill().hsla();
+            let occupied_bg = pal.hover_fill().hsla();
+            let active_txt = pal.text().hsla();
+            let mut row = h_flex().ml(px(super::komorebi::START_GAP * k)).gap(px(super::komorebi::PILL_GAP * k)).items_center();
+            for pill in &self.komorebi_pills {
+                let mon_idx = pill.monitor_index;
+                let idx = pill.index;
+                let w = super::komorebi::pill_width(&pill.name);
+                let focused = pill.focused;
+                let has_win = pill.has_windows;
+                row = row.child(
+                    div()
+                        .id(("dock-komorebi-ws", idx))
+                        .w(px(w * k))
+                        .h(px(super::komorebi::PILL_H * k))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(7. * k))
+                        .cursor_pointer()
+                        .text_size(px(11. * k))
+                        .font_weight(if focused { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                        .text_color(if focused || has_win { active_txt } else { secondary })
+                        .when(focused, |d| d.bg(plate))
+                        .when(!focused && has_win, |d| d.bg(occupied_bg))
+                        .hover(move |s| s.bg(hover))
+                        .on_click(move |_, _, _| super::komorebi::focus_workspace(mon_idx, idx))
+                        .child(pill.name.clone()),
+                );
+            }
+            row
+        });
+
         // The launchers at the island's right end: the island's own (apps dropped on it, which stand here whether they run or not)
         // and, with the setting, the middle island's pinned apps that are not running (issue 137). A click starts the app or brings
         // its window, a right click opens its menu, as on the middle island; a running one has the middle island's mark under it.
@@ -918,7 +974,7 @@ impl Render for LeftIsland {
             // the desktop, or the Start panel, whose classic apps are dragged as their shortcut files). The island lights up under it.
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_fill).rounded(px(rf_win::dock::layout::radius() * k)))
             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| super::own_pins::pin_left_paths(paths.paths().to_vec(), cx)))
-            .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().when(show_logo, |d| d.child(logo)).children(search).children(weather).children(launchers))
+            .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().when(show_logo, |d| d.child(logo)).children(search).children(weather).children(komorebi_ws).children(launchers))
     }
 }
 
